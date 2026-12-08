@@ -96,6 +96,7 @@ RUN set -eux; \
         -DENABLE_COMPILER_CACHE=OFF \
         -DBUILD_PORTABLE=ON \
         -DBUILD_CUDA_MIN_SM="${BUILD_CUDA_MIN_SM}" \
+        -DBUILD_PYTHON_STUBS=OFF \
         -DLFS_DEV_IMPORT_SOURCE_PYTHON=OFF \
         -DLFS_DEV_IMPORT_SOURCE_RESOURCES=OFF; \
     cmake --build /src/build --parallel 2; \
