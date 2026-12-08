@@ -1471,7 +1471,8 @@ if(BUILD_PORTABLE)
     set(_PRE_EXCLUDE [[api-ms-.*]] [[ext-ms-.*]] [[API-MS-.*]] [[EXT-MS-.*]] [[nvcuda[.]dll]] [[libcuda[.]so.*]])
     set(_POST_EXCLUDE
             [[.*[Ss]ystem32.*]] [[.*[Ww]indows.*]]
-            [[/lib/x86_64-linux-gnu/.*]] [[/lib64/ld-linux.*]] [[/usr/lib.*]]
+            [[/lib/x86_64-linux-gnu/.*]] [[/lib/aarch64-linux-gnu/.*]]
+            [[/lib64/ld-linux.*]] [[/usr/lib.*]]
             [[.*ld-linux.*]] [[.*libc[.]so[.].*]] [[.*libpthread.*]]
             [[.*libdl[.]so.*]] [[.*libm[.]so[.].*]] [[.*librt[.]so.*]]
             [[.*libstdc[+][+].*]] [[.*libgcc_s.*]]

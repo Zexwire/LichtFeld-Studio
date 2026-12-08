@@ -1,0 +1,175 @@
+name: LichtFeld Studio (Docker)
+
+on:
+  push:
+    branches:
+      - main
+      - master
+      - dev
+      - release/*
+  pull_request:
+    types: [opened, synchronize, reopened]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+env:
+  IS_RELEASE: ${{ github.event_name == 'release' }}
+  DOCKERHUB_IMAGE: ${{ vars.DOCKERHUB_IMAGE || 'lichtfeld-studio' }}
+
+jobs:
+  build:
+    if: >-
+      github.event_name != 'release' ||
+      !(startsWith(github.ref_name, 'deps-') ||
+        startsWith(github.ref_name, 'models-') ||
+        startsWith(github.ref_name, 'datasets-'))
+    name: ${{ matrix.architecture }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 360
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: amd64
+            platform: linux/amd64
+            runner: ubuntu-24.04
+            cuda-version: 12.9.2
+          - architecture: arm64
+            platform: linux/arm64
+            runner: ubuntu-24.04-arm
+            cuda-version: 13.0.3
+    steps:
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@v2.0.0
+        with:
+          preinstalled-runtimes: false
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: true
+
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Expose GitHub Actions runtime for BuildKit cache
+        uses: crazy-max/ghaction-github-runtime@v3
+
+      - name: Validate Docker Hub release settings
+        if: env.IS_RELEASE == 'true'
+        env:
+          DOCKERHUB_IMAGE_CONFIGURED: ${{ vars.DOCKERHUB_IMAGE }}
+        run: |
+          if [[ -z "$DOCKERHUB_IMAGE_CONFIGURED" ]]; then
+            echo "Set the repository Actions variable DOCKERHUB_IMAGE to <dockerhub-user>/<image>." >&2
+            exit 1
+          fi
+
+      - name: Log in to Docker Hub
+        if: env.IS_RELEASE == 'true'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and verify image
+        env:
+          CUDA_VERSION: ${{ matrix.cuda-version }}
+          PLATFORM: ${{ matrix.platform }}
+          IMAGE_ARCH: ${{ matrix.architecture }}
+        run: |
+          set -euo pipefail
+          vcpkg_baseline="$(python3 -c 'import json; print(json.load(open("vcpkg.json"))["builtin-baseline"])')"
+          cache_scope="lichtfeld-${IMAGE_ARCH}"
+          docker_args=(
+            --platform "$PLATFORM"
+            --file docker/Dockerfile.application
+            --build-arg CUDA_VERSION="$CUDA_VERSION"
+            --build-arg VCPKG_BASELINE="$vcpkg_baseline"
+            --build-arg BUILD_CUDA_MIN_SM=75
+            --build-arg GITHUB_SHA="$GITHUB_SHA"
+            --build-arg GITHUB_REF_TYPE="$GITHUB_REF_TYPE"
+            --build-arg GITHUB_REF_NAME="$GITHUB_REF_NAME"
+            --build-arg GITHUB_REPOSITORY="$GITHUB_REPOSITORY"
+            --cache-from "type=gha,scope=${cache_scope}"
+            --cache-to "type=gha,mode=max,scope=${cache_scope}"
+          )
+
+          image="lichtfeld-studio:ci-${IMAGE_ARCH}"
+          docker buildx build . "${docker_args[@]}" --tag "$image" --load
+
+          actual_platform="$(docker image inspect "$image" --format '{{.Os}}/{{.Architecture}}')"
+          if [[ "$actual_platform" != "$PLATFORM" ]]; then
+            echo "Built image has unexpected platform: $actual_platform (expected $PLATFORM)." >&2
+            exit 1
+          fi
+          docker run --rm --entrypoint /bin/bash "$image" \
+            -ec 'test -x /opt/lichtfeld/bin/run_lichtfeld.sh && test -x /opt/lichtfeld/bin/LichtFeld-Studio'
+
+          if [[ "$IS_RELEASE" == "true" ]]; then
+            tags=(
+              "$IMAGE_ARCH"
+              "latest-${IMAGE_ARCH}"
+              "${GITHUB_REF_NAME}-${IMAGE_ARCH}"
+              "sha-${GITHUB_SHA:0:12}-${IMAGE_ARCH}"
+            )
+            for tag in "${tags[@]}"; do
+              docker tag "$image" "${DOCKERHUB_IMAGE}:${tag}"
+              docker push "${DOCKERHUB_IMAGE}:${tag}"
+            done
+          fi
+
+  publish-multiarch:
+    if: >-
+      github.event_name == 'release' &&
+      !(startsWith(github.ref_name, 'deps-') ||
+        startsWith(github.ref_name, 'models-') ||
+        startsWith(github.ref_name, 'datasets-'))
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Publish multi-architecture tags
+        run: |
+          set -euo pipefail
+          versioned_sources=(
+            "${DOCKERHUB_IMAGE}:${GITHUB_REF_NAME}-amd64"
+            "${DOCKERHUB_IMAGE}:${GITHUB_REF_NAME}-arm64"
+          )
+          latest_sources=(
+            "${DOCKERHUB_IMAGE}:latest-amd64"
+            "${DOCKERHUB_IMAGE}:latest-arm64"
+          )
+          commit_sources=(
+            "${DOCKERHUB_IMAGE}:sha-${GITHUB_SHA:0:12}-amd64"
+            "${DOCKERHUB_IMAGE}:sha-${GITHUB_SHA:0:12}-arm64"
+          )
+
+          docker buildx imagetools create \
+            --tag "${DOCKERHUB_IMAGE}:${GITHUB_REF_NAME}" \
+            "${versioned_sources[@]}"
+          docker buildx imagetools create \
+            --tag "${DOCKERHUB_IMAGE}:latest" \
+            "${latest_sources[@]}"
+          docker buildx imagetools create \
+            --tag "${DOCKERHUB_IMAGE}:sha-${GITHUB_SHA:0:12}" \
+            "${commit_sources[@]}"

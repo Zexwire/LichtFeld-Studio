@@ -1,0 +1,13 @@
+/.git
+**/.git
+/build
+/build-*
+**/build
+**/build-*/
+/dist
+/data
+/node_modules
+**/node_modules
+.env
+.env.*
+!.env.example

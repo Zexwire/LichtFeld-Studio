@@ -40,19 +40,11 @@ RUN apt-get update && \
         autoconf-archive \
         automake \
         libtool \
-        software-properties-common && \
-    add-apt-repository ppa:ubuntu-toolchain-r/test && \
-    apt-get update && \
-    apt-get install -y \
         gcc-14 \
         g++-14 \
-        gfortran-14 && \
-    update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-14 60 && \
-    update-alternatives --install /usr/bin/g++ g++ /usr/bin/g++-14 60 && \
-    update-alternatives --install /usr/bin/gfortran gfortran /usr/bin/gfortran-14 60 && \
-    update-alternatives --set gcc /usr/bin/gcc-14 && \
-    update-alternatives --set g++ /usr/bin/g++-14 && \
-    update-alternatives --set gfortran /usr/bin/gfortran-14 && \
+        gfortran && \
+    update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-14 100 \
+        --slave /usr/bin/g++ g++ /usr/bin/g++-14 && \
     apt-get clean && rm -rf /var/lib/apt/lists/*
 
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh

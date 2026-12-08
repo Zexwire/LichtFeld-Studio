@@ -1,0 +1,10 @@
+services:
+  lichtfeld-studio:
+    network_mode: host
+    environment:
+      DISPLAY: ${DISPLAY:?Set DISPLAY to the host X11 display}
+      XAUTHORITY: /tmp/.Xauthority
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility,graphics,display
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+      - ${XAUTHORITY:?Set XAUTHORITY to the host Xauthority file}:/tmp/.Xauthority:ro
